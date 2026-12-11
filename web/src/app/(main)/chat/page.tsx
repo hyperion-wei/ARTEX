@@ -56,6 +56,7 @@ import { useSideQuestions } from "@/hooks/use-side-questions";
 import { mergeActivities } from "@/lib/activity-merge";
 import { api } from "@/lib/api";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
+import { findingChatDraftFromSearch } from "@/lib/finding-to-chat";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { isBtwCommand } from "@/lib/side-questions";
 import type { Activity, Agent, ChatAttachment, Conversation, LLMProfile } from "@/lib/types";
@@ -367,10 +368,15 @@ function LLMProfileRow({
 function DraftChat({
   agents,
   profiles,
+  initialInput,
+  onInitialConsumed,
   onStarted,
 }: {
   agents: Agent[];
   profiles: LLMProfile[];
+  // 从发现页「发送到对话」跳转过来时预填的草稿,只消费一次。
+  initialInput?: string;
+  onInitialConsumed?: () => void;
   onStarted: (c: Conversation, pending?: { input?: string; attachments?: ChatAttachment[] }) => void;
 }) {
   const [agentKey, setAgentKey] = React.useState("");
@@ -378,6 +384,15 @@ function DraftChat({
   const [input, setInput] = React.useState("");
   const [sending, setSending] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
+  const initialApplied = React.useRef(false);
+
+  // 草稿在挂载后由 URL 解析传入(不能在首次渲染读 window),所以用 effect 补填。
+  React.useEffect(() => {
+    if (initialApplied.current || !initialInput) return;
+    initialApplied.current = true;
+    setInput(initialInput);
+    onInitialConsumed?.();
+  }, [initialInput, onInitialConsumed]);
 
   // default the agent to Auto once agents load.
   React.useEffect(() => {
@@ -1050,6 +1065,8 @@ export default function ChatPage() {
   const [selectedId, setSelectedId] = React.useState<number | null>(null);
   const [sourceRequested, setSourceRequested] = React.useState(false);
   const [convsLoaded, setConvsLoaded] = React.useState(false);
+  // 从发现页跳转带来的对话草稿(?draft=),交给 DraftChat 预填一次。
+  const [draftInput, setDraftInput] = React.useState<string | null>(null);
   const selectConversation = React.useCallback((id: number | null) => {
     if (id !== selectedId) {
       const url = new URL(window.location.href);
@@ -1161,6 +1178,15 @@ export default function ChatPage() {
     const c = params.get("c");
     const id = c ? Number(c) : NaN;
     if (Number.isFinite(id)) setSelectedId(id);
+    // 发现页「发送到对话」的草稿只读一次,并从地址栏移除,避免刷新后重复预填。
+    const draft = findingChatDraftFromSearch(window.location.search);
+    if (draft) {
+      setDraftInput(draft);
+      params.delete("draft");
+      const url = new URL(window.location.href);
+      url.search = params.toString();
+      window.history.replaceState(null, "", url);
+    }
   }, []);
   // Mirror the current selection into the URL (replaceState → no history spam). A
   // selectedId with no matching conversation (e.g. a stale ?c=, or a just-created
@@ -1523,6 +1549,8 @@ export default function ChatPage() {
             <DraftChat
               agents={chatAgents}
               profiles={profiles}
+              initialInput={draftInput ?? undefined}
+              onInitialConsumed={() => setDraftInput(null)}
               onStarted={(c, pending) => {
                 if (agentFilter !== null && agentFilter !== c.agent_key) changeAgentFilter(null);
                 // Insert the new conversation immediately so `selected` resolves to

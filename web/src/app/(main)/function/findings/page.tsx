@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import {
   ArrowUpRightIcon,
@@ -11,6 +12,7 @@ import {
   ClockIcon,
   DownloadIcon,
   InfoIcon,
+  MessageSquarePlusIcon,
   SearchIcon,
   ShieldAlertIcon,
   TriangleAlertIcon,
@@ -39,6 +41,13 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { api } from "@/lib/api";
+import {
+  composeFindingChatDraft,
+  DEFAULT_FINDING_CHAT_PROMPT,
+  FINDING_CHAT_PROMPT_KEY,
+  findingChatHref,
+  MAX_FINDING_CHAT_MENTIONS,
+} from "@/lib/finding-to-chat";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { statusMeta } from "@/lib/status";
 import type {
@@ -253,6 +262,14 @@ export default function FindingsPage() {
   const [exportScope, setExportScope] = React.useState<"filtered" | "all" | "selected">("filtered");
   const [exportFormat, setExportFormat] = React.useState<"md-single" | "md-zip" | "csv" | "json">("md-single");
   const [exporting, setExporting] = React.useState(false);
+  // 「发送到对话」弹窗:取当前筛选下的漏洞引用 + 可配置的固定提示词组成对话草稿。
+  const [sendOpen, setSendOpen] = React.useState(false);
+  const [sendPrompt, setSendPrompt] = React.useState(DEFAULT_FINDING_CHAT_PROMPT);
+  const [sendFindings, setSendFindings] = React.useState<Finding[] | null>(null);
+  const [sendTotal, setSendTotal] = React.useState(0);
+  const [sendLoading, setSendLoading] = React.useState(false);
+  const sendRequest = React.useRef(0);
+  const router = useRouter();
 
   const toggleSelected = React.useCallback((id: string, checked: boolean) => {
     setSelectedIds((prev) => {
@@ -278,6 +295,55 @@ export default function FindingsPage() {
   function openExport() {
     setExportScope(selectedIds.size > 0 ? "selected" : "filtered");
     setExportOpen(true);
+  }
+
+  // 打开弹窗时按当前筛选预取前 N 条漏洞(mention 引用有 10 条上限,后端限制)。
+  const openSendToChat = React.useCallback(() => {
+    setSendOpen(true);
+    setSendPrompt(getLocalStorageValue(FINDING_CHAT_PROMPT_KEY)?.trim() || DEFAULT_FINDING_CHAT_PROMPT);
+    setSendFindings(null);
+    setSendTotal(0);
+    setSendLoading(true);
+    const request = ++sendRequest.current;
+    api
+      .findingsPage({
+        page: 1,
+        pageSize: MAX_FINDING_CHAT_MENTIONS,
+        severity,
+        status,
+        vulnclass,
+        task,
+        query,
+        sort,
+        assetScope: view === "asset" ? (assetScope ?? undefined) : undefined,
+      })
+      .then((result) => {
+        if (request !== sendRequest.current) return;
+        setSendFindings(result.items);
+        setSendTotal(result.total);
+      })
+      .catch((e) => {
+        if (request !== sendRequest.current) return;
+        toast.error(`加载漏洞失败：${(e as Error).message}`);
+        setSendOpen(false);
+      })
+      .finally(() => {
+        if (request !== sendRequest.current) return;
+        setSendLoading(false);
+      });
+  }, [assetScope, query, severity, sort, status, task, view, vulnclass]);
+
+  // 固定提示词边改边存,下次打开弹窗自动回填。
+  function changeSendPrompt(value: string) {
+    setSendPrompt(value);
+    setLocalStorageValue(FINDING_CHAT_PROMPT_KEY, value);
+  }
+
+  function confirmSendToChat() {
+    if (!sendFindings?.some((finding) => finding.finding_id)) return;
+    const draft = composeFindingChatDraft(sendPrompt, sendFindings);
+    setSendOpen(false);
+    router.push(findingChatHref(draft));
   }
 
   async function doExport() {
@@ -953,6 +1019,9 @@ export default function FindingsPage() {
             {selectedIds.size > 0 && (
               <span className="text-xs text-muted-foreground tabular-nums">已选 {selectedIds.size} 条</span>
             )}
+            <Button size="sm" variant="outline" onClick={openSendToChat}>
+              <MessageSquarePlusIcon /> 发送到对话
+            </Button>
             <Button size="sm" variant="outline" onClick={openExport}>
               <DownloadIcon /> 导出
             </Button>
@@ -1254,6 +1323,82 @@ export default function FindingsPage() {
             </Button>
             <Button onClick={doExport} disabled={exporting || (exportScope === "selected" && selectedIds.size === 0)}>
               <DownloadIcon /> {exporting ? "导出中…" : "导出"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={sendOpen} onOpenChange={setSendOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>发送到对话</DialogTitle>
+            <DialogDescription>
+              跳转到对话页并生成草稿，引用当前筛选下的漏洞（最多 {MAX_FINDING_CHAT_MENTIONS} 条）并附上固定提示词。
+            </DialogDescription>
+          </DialogHeader>
+          <FieldGroup>
+            <Field>
+              <FieldLabel>漏洞引用</FieldLabel>
+              {sendLoading ? (
+                <div className="flex min-h-20 items-center justify-center">
+                  <Spinner />
+                </div>
+              ) : sendFindings && sendFindings.length > 0 ? (
+                <>
+                  <div className="flex items-center justify-between text-sm">
+                    <span>当前筛选共 {sendTotal} 条</span>
+                    <span className="text-muted-foreground tabular-nums">
+                      引用 {Math.min(sendFindings.length, MAX_FINDING_CHAT_MENTIONS)} 条
+                    </span>
+                  </div>
+                  <ul className="max-h-40 overflow-y-auto rounded-md border text-sm">
+                    {sendFindings.slice(0, MAX_FINDING_CHAT_MENTIONS).map((f) => (
+                      <li
+                        key={f.finding_id ?? findingRowKey(f)}
+                        className="flex items-center justify-between gap-3 border-b px-3 py-1.5 last:border-b-0"
+                      >
+                        <span className="min-w-0 truncate" title={f.name || f.vulnclass}>
+                          {f.name || f.vulnclass || f.summary}
+                        </span>
+                        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">#{f.finding_id}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {sendTotal > MAX_FINDING_CHAT_MENTIONS && (
+                    <FieldDescription>
+                      超出上限，仅引用前 {MAX_FINDING_CHAT_MENTIONS} 条；可缩小筛选范围后再发送。
+                    </FieldDescription>
+                  )}
+                </>
+              ) : (
+                <div className="rounded-md border px-3 py-6 text-center text-sm text-muted-foreground">
+                  当前筛选没有可发送的漏洞。
+                </div>
+              )}
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="finding-chat-prompt">固定提示词</FieldLabel>
+              <Textarea
+                id="finding-chat-prompt"
+                value={sendPrompt}
+                onChange={(event) => changeSendPrompt(event.target.value)}
+                maxLength={2000}
+                rows={4}
+                placeholder="填写希望随漏洞一起发送给对话的提示词"
+                disabled={sendLoading}
+              />
+              <FieldDescription className="flex justify-between gap-3">
+                <span>会保存在本地，下次自动填好。</span>
+                <span className="shrink-0 tabular-nums">{sendPrompt.length} / 2000</span>
+              </FieldDescription>
+            </Field>
+          </FieldGroup>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSendOpen(false)}>
+              取消
+            </Button>
+            <Button onClick={confirmSendToChat} disabled={sendLoading || !sendFindings?.some((f) => f.finding_id)}>
+              <MessageSquarePlusIcon /> 打开对话
             </Button>
           </DialogFooter>
         </DialogContent>
