@@ -1392,8 +1392,9 @@ CREATE TRIGGER trg_notification_channels_upd BEFORE UPDATE ON notification_chann
 -- finding 删除后事件不级联删除：与 findings 表「任务删除仍独立留存」的语义一致。
 CREATE TABLE IF NOT EXISTS notification_events (
     id         BIGSERIAL PRIMARY KEY,
-    -- finding_created | finding_status_changed
+    -- finding_created | finding_status_changed | task_created
     kind       TEXT NOT NULL,
+    -- task_created 事件恒为 0：该列无外键，0 是「非漏洞事件」的哨兵值。
     finding_id BIGINT NOT NULL,
     snapshot   JSONB NOT NULL,
     -- fan-out 幂等标记：dispatcher 按此列取待分派事件，处理完置 true。

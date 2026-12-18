@@ -150,7 +150,13 @@ func feishuCard(m Message) (map[string]any, int) {
 		"elements": elements,
 	}
 	if len(m.Items) > 0 {
-		card["header"].(map[string]any)["template"] = feishuSeverityTemplate(m.Items[0].Severity)
+		header := card["header"].(map[string]any)
+		if m.Items[0].IsTask() {
+			// 任务通报没有严重级别，用青色与漏洞告警的色系区分开。
+			header["template"] = "turquoise"
+		} else {
+			header["template"] = feishuSeverityTemplate(m.Items[0].Severity)
+		}
 	}
 	return card, kept
 }
@@ -177,6 +183,13 @@ func feishuButton(label, url string) map[string]any {
 // 的字段一律过 markdownText（单行化 + 转义）——否则一条漏洞标题就能在
 // 飞书里变成可点击的外链。
 func feishuItemLines(it Item) string {
+	if it.IsTask() {
+		text := it.Text
+		if text == "" {
+			text = "任务已创建"
+		}
+		return "**任务通报**\n" + markdownText(text, 0)
+	}
 	out := fmt.Sprintf("**%s · %s**", SeverityLabel(it.Severity), markdownText(it.Title(), 0))
 	if it.IsStatusChange() {
 		out += fmt.Sprintf("\n**状态变更**：%s → %s",
@@ -198,6 +211,13 @@ func feishuItemLines(it Item) string {
 
 // feishuBatchLine 渲染汇总卡片里的一条。
 func feishuBatchLine(it Item, index int) string {
+	if it.IsTask() {
+		line := fmt.Sprintf("**%d. 任务通报**", index)
+		if it.Text != "" {
+			line += " — " + markdownText(it.Text, 60)
+		}
+		return line
+	}
 	line := fmt.Sprintf("**%d. %s · %s**", index, SeverityLabel(it.Severity), markdownText(it.Title(), 0))
 	if a := assetLine(it.Assets, maxAssetsShown); a != "" {
 		line += " — " + markdownText(a, 0)

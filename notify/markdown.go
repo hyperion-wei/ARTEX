@@ -72,13 +72,33 @@ func markdownText(s string, maxRunes int) string {
 // 出现了 `\(1\)` 这种可见的反斜杠。
 func markdownTitle(m Message) string {
 	if m.Batch {
+		if batchHasTask(m.Items) {
+			return fmt.Sprintf("通知汇总 · 共 %d 条", len(m.Items))
+		}
 		return fmt.Sprintf("漏洞汇总 · 共 %d 条", len(m.Items))
 	}
 	if len(m.Items) == 0 {
 		return "漏洞通知"
 	}
 	it := m.Items[0]
+	if it.IsTask() {
+		if it.Text == "" {
+			return "📋 任务通报"
+		}
+		return "📋 任务通报 · " + OneLine(it.Text, 60)
+	}
 	return fmt.Sprintf("[%s] %s", SeverityLabel(it.Severity), OneLine(it.Title(), 0))
+}
+
+// batchHasTask 报告汇总批次里是否混入任务通报——标题与开头的措辞要随
+// 内容性质切换，纯漏洞批次的输出必须保持不变（既有测试按字节断言）。
+func batchHasTask(items []Item) bool {
+	for _, it := range items {
+		if it.IsTask() {
+			return true
+		}
+	}
+	return false
 }
 
 // markdownBody 渲染消息正文，返回正文与**实际写入的条目数**。
@@ -129,10 +149,25 @@ func markdownBody(m Message, maxBytes int) (string, int) {
 // 而后面那些从未发出的条目在界面上完全不存在。
 func markdownBatchIntro(m Message, items []Item, total int) string {
 	var b strings.Builder
+	// 任务通报没有级别，混批时把「N 个漏洞」拆成两个计数，纯漏洞批次措辞不变。
+	taskTotal := 0
+	for _, it := range m.Items {
+		if it.IsTask() {
+			taskTotal++
+		}
+	}
+	label := fmt.Sprintf("新增 %d 个漏洞", total)
+	if taskTotal > 0 {
+		if vulnTotal := total - taskTotal; vulnTotal > 0 {
+			label = fmt.Sprintf("新增 %d 个漏洞、%d 条任务通报", vulnTotal, taskTotal)
+		} else {
+			label = fmt.Sprintf("新增 %d 条任务通报", taskTotal)
+		}
+	}
 	if m.WindowMinutes > 0 {
-		fmt.Fprintf(&b, "**近 %d 分钟新增 %d 个漏洞**", m.WindowMinutes, total)
+		fmt.Fprintf(&b, "**近 %d 分钟%s**", m.WindowMinutes, label)
 	} else {
-		fmt.Fprintf(&b, "**新增 %d 个漏洞**", total)
+		fmt.Fprintf(&b, "**%s**", label)
 	}
 	if extra := total - len(items); extra > 0 {
 		fmt.Fprintf(&b, "（本条显示前 %d 条，其余 %d 条将在下一条消息继续）", len(items), extra)
@@ -165,6 +200,22 @@ func markdownBatchIntro(m Message, items []Item, total int) string {
 // 单行化 + 转义。回链是管理员配置的 public_base_url 拼出来的，不是不可信内容，
 // 且必须是可点的链接，所以原样输出。
 func writeItem(b *strings.Builder, it Item, prefix string, single bool) {
+	if it.IsTask() {
+		text := it.Text
+		if text == "" {
+			text = "任务已创建"
+		}
+		if !single {
+			b.WriteString(fmt.Sprintf("%s**任务通报** — %s\n", prefix, markdownText(text, 60)))
+			return
+		}
+		b.WriteString(prefix + "**任务通报**\n")
+		b.WriteString(markdownText(text, 0) + "\n")
+		if it.DetailURL != "" {
+			fmt.Fprintf(b, "[查看详情](%s)\n", it.DetailURL)
+		}
+		return
+	}
 	line := fmt.Sprintf("%s**%s · %s**", prefix, SeverityLabel(it.Severity), markdownText(it.Title(), 0))
 	if !single {
 		// 汇总模式：单行呈现，资产与摘要压缩后跟在后面。

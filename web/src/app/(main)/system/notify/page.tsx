@@ -103,6 +103,8 @@ export default function NotifyPage() {
       taskIDsText: (f.task_ids ?? []).join(","),
       assetIDsText: (f.asset_ids ?? []).join(","),
       onStatusChange: f.on_status_change ?? false,
+      onTaskCreated: f.on_task_created ?? false,
+      onFindingCreated: f.on_finding_created ?? true,
     });
     setOpen(true);
   }
@@ -160,6 +162,8 @@ export default function NotifyPage() {
       task_ids: parseIDs(form.taskIDsText),
       asset_ids: parseIDs(form.assetIDsText),
       on_status_change: form.onStatusChange,
+      on_task_created: form.onTaskCreated,
+      on_finding_created: form.onFindingCreated,
     };
   }
 
@@ -478,13 +482,44 @@ export default function NotifyPage() {
               )}
 
               <div className="grid gap-2">
-                <Label>推送时机</Label>
+                <Label>推送时机（事件源，可多选）</Label>
+                <div className="flex items-center gap-2 text-sm">
+                  <Switch
+                    checked={form.onFindingCreated}
+                    onCheckedChange={(v) => setF({ onFindingCreated: v })}
+                    aria-label="发现漏洞时推送"
+                  />
+                  发现漏洞时推送
+                </div>
+                <div className="flex items-center gap-2 text-sm">
+                  <Switch
+                    checked={form.onStatusChange}
+                    onCheckedChange={(v) => setF({ onStatusChange: v })}
+                    aria-label="接收状态变更"
+                  />
+                  漏洞处置状态变更时推送（仅实时模式）
+                </div>
+                <div className="flex items-center gap-2 text-sm">
+                  <Switch
+                    checked={form.onTaskCreated}
+                    onCheckedChange={(v) => setF({ onTaskCreated: v })}
+                    aria-label="接收任务创建通报"
+                  />
+                  页面新建任务时推送开工通报
+                </div>
+                <p className="text-muted-foreground text-xs">
+                  三种都不选等于该渠道不会收到任何消息。
+                </p>
+              </div>
+
+              <div className="grid gap-2">
+                <Label>发送方式</Label>
                 <Select value={form.mode} onValueChange={(v) => setF({ mode: v as "realtime" | "digest" })}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="realtime">实时 · 每条漏洞单独发一条</SelectItem>
+                    <SelectItem value="realtime">实时 · 每条事件单独发一条</SelectItem>
                     <SelectItem value="digest">汇总 · 按周期合并成一条</SelectItem>
                   </SelectContent>
                 </Select>
@@ -569,14 +604,6 @@ export default function NotifyPage() {
                       onChange={(e) => setF({ assetIDsText: e.target.value })}
                     />
                     <p className="text-muted-foreground text-xs">任务/资产留空=不限；填写后要求与漏洞有交集。</p>
-                  </div>
-                  <div className="flex items-center gap-2 text-sm">
-                    <Switch
-                      checked={form.onStatusChange}
-                      onCheckedChange={(v) => setF({ onStatusChange: v })}
-                      aria-label="接收状态变更"
-                    />
-                    漏洞处置状态变更时也推送（仅实时模式）
                   </div>
                 </div>
               </div>

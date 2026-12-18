@@ -25,6 +25,9 @@ const (
 const (
 	EventFindingCreated       = "finding_created"
 	EventFindingStatusChanged = "finding_status_changed"
+	// EventTaskCreated 是页面手动创建任务时登记的通报事件。它没有漏洞语义
+	// （无级别/类型/资产），文案由 server 侧组稿后放进 Snapshot.Text。
+	EventTaskCreated = "task_created"
 )
 
 // InitKind 是 config 里为空的 kind 的兜底值。

@@ -135,6 +135,8 @@ export type ChannelForm = {
   taskIDsText: string;
   assetIDsText: string;
   onStatusChange: boolean;
+  onTaskCreated: boolean;
+  onFindingCreated: boolean;
 };
 
 export const emptyForm = (kind: string): ChannelForm => ({
@@ -150,6 +152,8 @@ export const emptyForm = (kind: string): ChannelForm => ({
   taskIDsText: "",
   assetIDsText: "",
   onStatusChange: false,
+  onTaskCreated: false,
+  onFindingCreated: true,
 });
 
 // parseKV 解析「每行 KEY=VALUE」的文本域。

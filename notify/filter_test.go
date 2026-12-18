@@ -141,3 +141,65 @@ func TestMatchStatusChangeRequiresOptIn(t *testing.T) {
 		t.Fatal("创建事件不应依赖 on_status_change")
 	}
 }
+
+func TestMatchTaskCreatedGating(t *testing.T) {
+	task := Snapshot{Kind: EventTaskCreated, TaskID: 7, Text: "artex对example.com发起渗透测试，本地IP为10.0.0.5"}
+
+	// 默认关：未显式开启 on_task_created 的渠道不得被建任务播报打扰。
+	if Match(Filter{}, task) {
+		t.Fatal("task_created 默认应被拒绝（渠道未开启开关）")
+	}
+	f := Filter{OnTaskCreated: true}
+	if !Match(f, task) {
+		t.Fatal("开启开关后应命中")
+	}
+	// 回归防线：任务事件 Severity/VulnClass 为空，一旦走了漏洞门槛分支，
+	// min_severity / vulnclass_include 会把它静默拒掉——这正是 kind 分支要防的。
+	if !Match(Filter{OnTaskCreated: true, MinSeverity: "critical"}, task) {
+		t.Fatal("min_severity 不应拦下任务通报")
+	}
+	if !Match(Filter{OnTaskCreated: true, VulnClassInclude: []string{"xss"}}, task) {
+		t.Fatal("vulnclass_include 不应拦下任务通报")
+	}
+	if !Match(Filter{OnTaskCreated: true, AssetIDs: []int64{999}}, task) {
+		t.Fatal("asset_ids 不应拦下任务通报")
+	}
+	// task_ids 是唯一对任务事件生效的范围约束。
+	if Match(Filter{OnTaskCreated: true, TaskIDs: []int64{8, 9}}, task) {
+		t.Fatal("task_ids 非空且不含事件任务时应拒绝")
+	}
+	if !Match(Filter{OnTaskCreated: true, TaskIDs: []int64{7}}, task) {
+		t.Fatal("task_ids 命中时应放行")
+	}
+	// 任务开关不影响漏洞事件的既有语义。
+	if !Match(Filter{OnTaskCreated: true}, Snapshot{Kind: EventFindingCreated, Severity: "low"}) {
+		t.Fatal("漏洞事件在零门槛下仍应命中（kind 分支不得短路漏洞路径）")
+	}
+	if Match(Filter{OnTaskCreated: true, MinSeverity: "high"}, Snapshot{Kind: EventFindingCreated, Severity: "low"}) {
+		t.Fatal("漏洞事件必须继续受 min_severity 约束")
+	}
+}
+
+func TestMatchFindingCreatedSubscription(t *testing.T) {
+	created := Snapshot{Kind: EventFindingCreated, Severity: "high"}
+	off := false
+	// 缺省（nil）必须订阅——存量渠道的 filter JSON 没有这个键，
+	// 一旦默认成 false，老渠道会集体静默失声。
+	if !Match(Filter{}, created) {
+		t.Fatal("未设置 on_finding_created 的存量渠道必须继续接收新漏洞")
+	}
+	if Match(Filter{OnFindingCreated: &off}, created) {
+		t.Fatal("显式关闭后不得再推送新漏洞")
+	}
+	// 关闭漏洞订阅不影响另外两种时机。
+	if !Match(Filter{OnFindingCreated: &off, OnTaskCreated: true}, Snapshot{Kind: EventTaskCreated, TaskID: 1}) {
+		t.Fatal("任务通报不应受漏洞开关影响")
+	}
+	if !Match(Filter{OnFindingCreated: &off, OnStatusChange: true}, Snapshot{Kind: EventFindingStatusChanged, Severity: "low"}) {
+		t.Fatal("状态变更不应受漏洞开关影响（级别门槛同样不适用于关闭订阅的情形之外）")
+	}
+	// 漏洞事件关闭订阅后，其余门槛不得把它从后门再放进来。
+	if Match(Filter{OnFindingCreated: &off, MinSeverity: ""}, created) {
+		t.Fatal("关闭订阅的漏洞事件必须拒绝")
+	}
+}

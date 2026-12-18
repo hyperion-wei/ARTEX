@@ -129,6 +129,18 @@ func telegramHTML(m Message) (string, int) {
 		return b.String(), 0
 	}
 	it := m.Items[0]
+	if it.IsTask() {
+		// 任务通报：标题行已由 markdownTitle 给出「📋 …」，正文只放完整文案与回链。
+		text := it.Text
+		if text == "" {
+			text = "任务已创建"
+		}
+		b.WriteString("\n" + telegramEscape(OneLine(text, 0)))
+		if it.DetailURL != "" {
+			b.WriteString(fmt.Sprintf("\n\n<a href=\"%s\">查看详情</a>", telegramEscapeAttr(it.DetailURL)))
+		}
+		return TruncateHTML(b.String(), telegramTextLimit), 1
+	}
 	if it.IsStatusChange() {
 		b.WriteString(fmt.Sprintf("\n<b>状态变更</b>：%s → %s",
 			telegramEscape(StatusLabel(it.FromStatus)), telegramEscape(StatusLabel(it.ToStatus))))
@@ -153,6 +165,12 @@ const telegramReservedRunes = 160
 
 // telegramBatchLine 渲染汇总里的一条（未转义，由调用方统一转义）。
 func telegramBatchLine(it Item, idx int) string {
+	if it.IsTask() {
+		if it.Text != "" {
+			return fmt.Sprintf("%d. 任务通报 — %s", idx, OneLine(it.Text, 60))
+		}
+		return fmt.Sprintf("%d. 任务通报", idx)
+	}
 	if a := assetLine(it.Assets, maxAssetsShown); a != "" {
 		return fmt.Sprintf("%d. %s · %s — %s", idx, SeverityLabel(it.Severity), it.Title(), a)
 	}
@@ -162,7 +180,11 @@ func telegramBatchLine(it Item, idx int) string {
 // telegramBatchTitle 渲染汇总消息的标题行。条数用的是**本条实际包含**的条数，
 // 而不是本批总数——否则读者会以为消息头写的数字就是全部。
 func telegramBatchTitle(m Message, items []Item, total int) string {
-	title := fmt.Sprintf("漏洞汇总 · 共 %d 条", total)
+	noun := "漏洞汇总"
+	if batchHasTask(m.Items) {
+		noun = "通知汇总"
+	}
+	title := fmt.Sprintf("%s · 共 %d 条", noun, total)
 	if extra := total - len(items); extra > 0 {
 		title += fmt.Sprintf("（显示前 %d 条，其余 %d 条下一条继续）", len(items), extra)
 	}

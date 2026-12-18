@@ -1548,6 +1548,8 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	// 共享的建后流程(seed + 种子意图 + 后台目标分解 + engine.Run),与 spawn_task 复用同一段。
 	// launchTask 内部异步,不阻塞 UI —— 目标分解在后台可见地进行。
 	s.launchTask(t, req.Description+" "+req.Goal, req.SeedFirstIntent != nil && *req.SeedFirstIntent)
+	// 页面手动建任务才通报；agent 的 spawn_task 复用 launchTask 但不走这里。
+	s.launchTaskNotify(t, req.Description, req.Goal)
 	writeJSON(w, 201, taskDTO(t, s.resolvedTaskStatus(t)))
 }
 
@@ -3331,11 +3333,18 @@ func (s *Server) settingsPayload() map[string]any {
 		// 接管上下文压缩,取代内置 compaction;每 run 读一次,对之后启动的 run 生效。
 		"noa_compaction": s.m.NoaCompactionEnabled(),
 		// 漏洞 IM 推送的全局项。渠道本身是独立资源，走 /api/notify/* 管理；
-		// 这里只放「作用于全部渠道」的三项。
+		// 这里只放「作用于全部渠道」的项。
 		"notify_enabled":             s.m.pg.GetBool(settingNotifyEnabled, true),
 		"notify_public_base_url":     notifyPublicBaseURL(s.m.pg),
 		"notify_digest_interval_min": notifyDigestIntervalMin(s.m.pg),
+		"notify_task_prompt":         notifyTaskPromptSetting(s.m.pg),
 	}
+}
+
+// notifyTaskPromptSetting 读任务通报组稿提示词的覆盖值（空=用内置默认）。
+func notifyTaskPromptSetting(pg *db.DB) string {
+	v, _, _ := pg.GetSetting(settingNotifyTaskPrompt)
+	return v
 }
 
 // notifyPublicBaseURL 读推送回链用的外部地址。
@@ -3407,6 +3416,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		NotifyEnabled    *bool   `json:"notify_enabled"`
 		NotifyBaseURL    *string `json:"notify_public_base_url"`
 		NotifyDigestMins *int    `json:"notify_digest_interval_min"`
+		// 任务创建通报的组稿提示词；空=内置默认。每次组稿读，即时生效。
+		NotifyTaskPrompt *string `json:"notify_task_prompt"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -3458,6 +3469,13 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.m.pg.SetSetting(settingNotifyDigestMinutes, strconv.Itoa(*req.NotifyDigestMins)); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.NotifyTaskPrompt != nil {
+		// 空串=清除覆盖，回到内置默认组稿提示词。
+		if err := s.m.pg.SetSetting(settingNotifyTaskPrompt, strings.TrimSpace(*req.NotifyTaskPrompt)); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}

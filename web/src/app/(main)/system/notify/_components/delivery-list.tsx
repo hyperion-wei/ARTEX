@@ -126,13 +126,21 @@ export function DeliveryList({ channels }: { channels: NotificationChannel[] }) 
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">
-                      <Badge variant="outline" className={toneClasses[statusMeta("severity", d.severity).tone]}>
-                        {statusMeta("severity", d.severity).label}
-                      </Badge>
+                      {/* 任务通报没有漏洞级别，级别徽章留空位不如直接不渲染。 */}
+                      {d.event_kind !== "task_created" && (
+                        <Badge variant="outline" className={toneClasses[statusMeta("severity", d.severity).tone]}>
+                          {statusMeta("severity", d.severity).label}
+                        </Badge>
+                      )}
                       <span className="truncate text-sm">{d.title || "（无标题）"}</span>
                       {d.event_kind === "finding_status_changed" && (
                         <Badge variant="outline" className="shrink-0">
                           状态变更
+                        </Badge>
+                      )}
+                      {d.event_kind === "task_created" && (
+                        <Badge variant="outline" className="shrink-0">
+                          任务创建
                         </Badge>
                       )}
                     </div>

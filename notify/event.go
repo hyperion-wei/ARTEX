@@ -20,31 +20,48 @@ type Snapshot struct {
 	// 仅 kind=finding_status_changed 时非空。
 	FromStatus string `json:"from_status,omitempty"`
 	ToStatus   string `json:"to_status,omitempty"`
+	// Text 是 kind=task_created 的成品通报文案（server 侧组稿完成才入队）。
+	// 漏洞事件恒为空，渲染时走既有的级别/类型/摘要排版。
+	Text string `json:"text,omitempty"`
 }
 
 // Item 是一条待推送的漏洞，供渠道渲染。
 type Item struct {
-	FindingID int64
-	Name      string
-	VulnClass string
-	Severity  string
-	Summary   string
+	// Kind 是事件类型（见 Event* 常量）。task_created 条目没有漏洞语义，
+	// 渲染器据此切到纯文本通报排版，其余取值走漏洞排版。
+	Kind string
+	// Text 是 kind=task_created 的成品通报文案，其余事件为空。
+	Text string
+	// 状态变更事件专用；两项均非空时渲染成「待处理 → 已修复」。
+	FromStatus string
+	ToStatus   string
+	FindingID  int64
+	Name       string
+	VulnClass  string
+	Severity   string
+	Summary    string
 	// Assets 是解析后的资产展示名（如域名/IP）。由 server 层填充——
 	// 本包不碰数据库，拿不到名字。
 	Assets []string
 	// DetailURL 是漏洞详情回链；为空表示未配 public_base_url，渲染时省略。
 	DetailURL string
-	// 状态变更事件专用；两项均非空时渲染成「待处理 → 已修复」。
-	FromStatus string
-	ToStatus   string
 }
 
 // IsStatusChange 报告该条目是否为状态变更事件。
 func (i Item) IsStatusChange() bool { return i.FromStatus != "" || i.ToStatus != "" }
 
-// Title 返回条目的展示标题：优先人工命名的 name，回退漏洞类型 vulnclass，
-// 两者都空时用一个占位符——绝不输出空标题。
+// IsTask 报告该条目是否为任务创建通报（无漏洞语义，渲染走纯文本排版）。
+func (i Item) IsTask() bool { return i.Kind == EventTaskCreated }
+
+// Title 返回条目的展示标题：任务通报直接返回成品文案；漏洞条目优先人工命名
+// 的 name，回退漏洞类型 vulnclass，两者都空时用一个占位符——绝不输出空标题。
 func (i Item) Title() string {
+	if i.IsTask() {
+		if i.Text != "" {
+			return i.Text
+		}
+		return "任务通报"
+	}
 	if i.Name != "" {
 		return i.Name
 	}

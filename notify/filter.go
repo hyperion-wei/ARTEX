@@ -22,7 +22,16 @@ type Filter struct {
 	VulnClassExclude []string `json:"vulnclass_exclude"`
 	// OnStatusChange 决定该渠道是否接收漏洞状态变更事件（仅 realtime 模式有意义）。
 	OnStatusChange bool `json:"on_status_change"`
+	// OnTaskCreated 决定是否接收「任务创建通报」事件。默认关：多数使用者配渠道
+	// 是为漏洞告警而来，建任务播报属于额外噪音。
+	OnTaskCreated bool `json:"on_task_created"`
+	// OnFindingCreated 决定是否接收「发现新漏洞」事件。指针 + 缺省 nil=开：
+	// 存量渠道的 filter JSON 没有这个键，退化为「订阅」以保持旧行为不变。
+	OnFindingCreated *bool `json:"on_finding_created,omitempty"`
 }
+
+// findingEnabled 报告渠道是否订阅新漏洞事件（nil=订阅，见 OnFindingCreated）。
+func (f Filter) findingEnabled() bool { return f.OnFindingCreated == nil || *f.OnFindingCreated }
 
 // ParseFilter 解析渠道过滤配置。
 //
@@ -71,10 +80,26 @@ func (f Filter) Validate() error {
 // **永不返回 error**，理由同 ParseFilter：任何内部异常都按「命中」处理。
 // 判定顺序：事件类型 → 级别门槛 → 任务/资产范围 → 漏洞类型关键词。
 func Match(f Filter, s Snapshot) bool {
+	// 事件类型先分流（三种推送时机各自独立订阅），再进漏洞语义的过滤门槛。
+	if s.Kind == EventFindingCreated && !f.findingEnabled() {
+		return false
+	}
 	// 状态变更事件只有显式开启的渠道才接收。默认关，因为绝大多数使用者
 	// 期望「推送」指的是「发现新漏洞」，而不是流水账式地跟进每个状态流转。
 	if s.Kind == EventFindingStatusChanged && !f.OnStatusChange {
 		return false
+	}
+	// 任务通报没有漏洞语义：级别为空（任何 min_severity 都会把它静默拒掉）、
+	// 漏洞类型为空（include 列表永不命中）。这些门槛对它不适用，只保留
+	// 渠道开关与任务范围两条约束。
+	if s.Kind == EventTaskCreated {
+		if !f.OnTaskCreated {
+			return false
+		}
+		if len(f.TaskIDs) > 0 && !slices.Contains(f.TaskIDs, s.TaskID) {
+			return false
+		}
+		return true
 	}
 	if !AtLeast(s.Severity, f.MinSeverity) {
 		return false

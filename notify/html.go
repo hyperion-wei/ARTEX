@@ -52,10 +52,24 @@ func htmlBody(m Message, maxRunes int) string {
 // htmlBatchIntro 渲染汇总邮件开头：条数与级别分布。
 func htmlBatchIntro(m Message) string {
 	var b strings.Builder
+	taskTotal := 0
+	for _, it := range m.Items {
+		if it.IsTask() {
+			taskTotal++
+		}
+	}
+	label := fmt.Sprintf("新增 %d 个漏洞", len(m.Items))
+	if taskTotal > 0 {
+		if vulnTotal := len(m.Items) - taskTotal; vulnTotal > 0 {
+			label = fmt.Sprintf("新增 %d 个漏洞、%d 条任务通报", vulnTotal, taskTotal)
+		} else {
+			label = fmt.Sprintf("新增 %d 条任务通报", taskTotal)
+		}
+	}
 	if m.WindowMinutes > 0 {
-		fmt.Fprintf(&b, `<h2 style="font-size:16px;margin:0 0 4px;">近 %d 分钟新增 %d 个漏洞</h2>`, m.WindowMinutes, len(m.Items))
+		fmt.Fprintf(&b, `<h2 style="font-size:16px;margin:0 0 4px;">近 %d 分钟%s</h2>`, m.WindowMinutes, label)
 	} else {
-		fmt.Fprintf(&b, `<h2 style="font-size:16px;margin:0 0 4px;">新增 %d 个漏洞</h2>`, len(m.Items))
+		fmt.Fprintf(&b, `<h2 style="font-size:16px;margin:0 0 4px;">%s</h2>`, label)
 	}
 	counts := map[string]int{}
 	for _, it := range m.Items {
@@ -77,6 +91,27 @@ func htmlBatchIntro(m Message) string {
 // htmlItem 渲染单个漏洞。full=true 时含摘要与回链（单条推送），
 // false 时压缩成一行（汇总列表）。
 func htmlItem(it Item, full bool) string {
+	if it.IsTask() {
+		text := it.Text
+		if text == "" {
+			text = "任务已创建"
+		}
+		var b strings.Builder
+		b.WriteString(`<div style="border-left:4px solid #1677ff;padding:8px 0 8px 12px;margin-bottom:12px;">`)
+		if !full {
+			fmt.Fprintf(&b, `<div style="font-weight:600;">任务通报</div><div style="color:#595959;font-size:13px;">%s</div>`,
+				htmlEscape(OneLine(text, 60)))
+			b.WriteString(`</div>`)
+			return b.String()
+		}
+		b.WriteString(`<div style="font-weight:600;">任务通报</div>`)
+		fmt.Fprintf(&b, `<div>%s</div>`, htmlEscape(OneLine(text, 0)))
+		if it.DetailURL != "" {
+			fmt.Fprintf(&b, `<div style="margin-top:6px;"><a href="%s" style="color:#1677ff;">查看详情</a></div>`, htmlEscapeAttr(it.DetailURL))
+		}
+		b.WriteString(`</div>`)
+		return b.String()
+	}
 	color := htmlSeverityColor(it.Severity)
 	var b strings.Builder
 	if full {

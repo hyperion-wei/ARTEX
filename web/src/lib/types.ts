@@ -1050,6 +1050,7 @@ export interface Settings {
   notify_enabled?: boolean; // 推送总开关，默认开；用于维护期一键止血
   notify_public_base_url?: string; // 漏洞详情回链的外部访问地址；空=消息不带回链
   notify_digest_interval_min?: number; // 汇总模式周期（分钟），默认 30
+  notify_task_prompt?: string; // 任务创建通报的组稿提示词覆盖；空=内置默认
 }
 
 // ---- 漏洞 IM 推送 ----
@@ -1063,6 +1064,8 @@ export interface NotificationFilter {
   vulnclass_include?: string[]; // 空=全收；非空则要求漏洞类型命中任一关键词（大小写不敏感子串）
   vulnclass_exclude?: string[]; // 命中任一关键词即排除（排除优先于包含）
   on_status_change?: boolean; // 是否也接收漏洞处置状态变更事件
+  on_task_created?: boolean; // 是否接收页面手动创建任务的通报事件
+  on_finding_created?: boolean; // 是否接收发现新漏洞事件；缺省（旧数据）=订阅
 }
 
 // NotificationChannel 是一个渠道实例。config 的字段随 kind 而异，
@@ -1110,7 +1113,7 @@ export interface NotificationMeta {
 export interface NotificationDelivery {
   id: number;
   finding_id: string;
-  event_kind: string; // finding_created | finding_status_changed
+  event_kind: string; // finding_created | finding_status_changed | task_created
   channel_id: number;
   channel_name: string;
   channel_kind: string;
