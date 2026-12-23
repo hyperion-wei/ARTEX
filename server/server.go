@@ -1548,7 +1548,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	// 共享的建后流程(seed + 种子意图 + 后台目标分解 + engine.Run),与 spawn_task 复用同一段。
 	// launchTask 内部异步,不阻塞 UI —— 目标分解在后台可见地进行。
 	s.launchTask(t, req.Description+" "+req.Goal, req.SeedFirstIntent != nil && *req.SeedFirstIntent)
-	// 页面手动建任务才通报；agent 的 spawn_task 复用 launchTask 但不走这里。
+	// 页面建任务与 Agent 的 spawn_task 都走这里推送开工通报（渠道按 on_task_created 门控）。
 	s.launchTaskNotify(t, req.Description, req.Goal)
 	writeJSON(w, 201, taskDTO(t, s.resolvedTaskStatus(t)))
 }

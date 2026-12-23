@@ -505,7 +505,7 @@ export default function NotifyPage() {
                     onCheckedChange={(v) => setF({ onTaskCreated: v })}
                     aria-label="接收任务创建通报"
                   />
-                  页面新建任务时推送开工通报
+                  新建任务时推送开工通报（页面或 Agent 创建）
                 </div>
                 <p className="text-muted-foreground text-xs">
                   三种都不选等于该渠道不会收到任何消息。

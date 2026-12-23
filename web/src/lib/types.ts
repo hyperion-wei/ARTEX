@@ -1064,7 +1064,7 @@ export interface NotificationFilter {
   vulnclass_include?: string[]; // 空=全收；非空则要求漏洞类型命中任一关键词（大小写不敏感子串）
   vulnclass_exclude?: string[]; // 命中任一关键词即排除（排除优先于包含）
   on_status_change?: boolean; // 是否也接收漏洞处置状态变更事件
-  on_task_created?: boolean; // 是否接收页面手动创建任务的通报事件
+  on_task_created?: boolean; // 是否接收任务创建的通报事件（页面建任务 / Agent spawn_task）
   on_finding_created?: boolean; // 是否接收发现新漏洞事件；缺省（旧数据）=订阅
 }
 

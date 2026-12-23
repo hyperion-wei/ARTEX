@@ -35,12 +35,11 @@ func (s *Server) taskNotifyPrompt() string {
 	return v
 }
 
-// launchTaskNotify 在页面手动创建任务成功后调用：独立 goroutine 组稿并登记
-// task_created 事件，绝不阻塞或影响建任务本身。
+// launchTaskNotify 在任务创建成功后调用（页面建任务与 Agent spawn_task 都走）：
+// 独立 goroutine 组稿并登记 task_created 事件，绝不阻塞或影响建任务本身。
 //
 // context 必须脱离请求——请求 ctx 在响应写完即取消，而组稿是建任务的伴生副作用。
 // 进程若在组稿途中退出会丢这一条事件，可接受：任务本身已持久化，通报只是便利。
-// 注意 agent 的 spawn_task 子任务有意不走这里，自动化建任务不应刷屏。
 func (s *Server) launchTaskNotify(t *Task, description, goal string) {
 	if s.m == nil || s.m.pg == nil {
 		return
